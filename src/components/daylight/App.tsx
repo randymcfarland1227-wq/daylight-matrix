@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDaylight } from "@/lib/daylight/store";
+import { STORAGE_KEY } from "@/lib/daylight/migrate";
 import { VIEW_SLUG, BODY_TABS, TRAINING_TABS, buildHash, parseHash, pushHash, setTitle } from "@/lib/daylight/hashRoute";
 import type { TrainingTab } from "@/lib/daylight/types";
 import { Body } from "./Body";
@@ -21,6 +22,16 @@ export function DaylightApp() {
 
   useEffect(() => {
     void Promise.resolve(useDaylight.persist.rehydrate()).finally(() => setReady(true));
+  }, []);
+
+  // Life Hub (same origin, Money › Shopping › Groceries needed) edits inventory + shopping in this same
+  // localStorage entry. Reload it when another tab or frame writes, so an open Body tab never saves stale food data over it.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) void useDaylight.persist.rehydrate();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {
