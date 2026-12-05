@@ -1,302 +1,473 @@
-import { ChevronDown, Package, Plus, Refrigerator, Search, Snowflake } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  ChevronDown,
+  MoreHorizontal,
+  Package,
+  Plus,
+  Refrigerator,
+  Search,
+  Snowflake,
+  Star,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { FOOD_CATEGORIES, STORAGE_AREAS, foodCategory, storageArea } from "@/lib/daylight/kitchen";
 import { isUseSoon } from "@/lib/daylight/foodplan";
 import { localDate } from "@/lib/daylight/dates";
-import { statusLabel, useDaylight } from "@/lib/daylight/store";
+import { useDaylight } from "@/lib/daylight/store";
 import type { InventoryItem, InventoryStatus } from "@/lib/daylight/types";
-import { Badge, Button } from "./ui";
+
+type GroupBy = "area" | "category" | "status" | "none";
+type SortBy = "name" | "stock" | "useBy" | "category" | "area";
+type Tile = "all" | "soon" | "low" | "out" | "check" | "staple";
+
+const STATUSES: InventoryStatus[] = ["fine", "use_soon", "use_first", "low", "out", "check_amount"];
+const SHORT: Record<InventoryStatus, string> = {
+  fine: "In stock",
+  use_soon: "Use soon",
+  use_first: "Use first",
+  low: "Low",
+  out: "Out",
+  check_amount: "Check",
+};
+/** Worst first, so "Stock" sort and "Stock" grouping put problems on top. */
+const STOCK_ORDER: Record<InventoryStatus, number> = {
+  out: 0,
+  low: 1,
+  use_first: 2,
+  use_soon: 3,
+  check_amount: 4,
+  fine: 5,
+};
+const STATUS_TONE: Record<InventoryStatus, string> = {
+  fine: "ok",
+  use_soon: "soon",
+  use_first: "soon",
+  low: "low",
+  out: "out",
+  check_amount: "check",
+};
+const AREA_TONE: Record<string, string> = { Fridge: "fridge", Freezer: "freezer", Pantry: "pantry" };
+const PREFS_KEY = "daylight.inventoryView.v1";
+
+function loadPrefs(): { groupBy: GroupBy; sortBy: SortBy } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
+    return { groupBy: raw.groupBy ?? "area", sortBy: raw.sortBy ?? "name" };
+  } catch {
+    return { groupBy: "area", sortBy: "name" };
+  }
+}
+
+function shortDate(iso?: string) {
+  if (!iso) return "";
+  const [, m, d] = iso.split("-").map(Number);
+  return `${m}/${d}`;
+}
 
 export function KitchenInventory() {
   const s = useDaylight();
+  const today = localDate();
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [areas, setAreas] = useState<Record<string, boolean>>({ Fridge: true });
-  const [categories, setCategories] = useState<Record<string, boolean>>({});
+  const [tile, setTile] = useState<Tile>("all");
+  const [area, setArea] = useState("all");
+  const [{ groupBy, sortBy }, setPrefs] = useState(loadPrefs);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const [location, setLocation] = useState("Fridge");
-  const [category, setCategory] = useState("Protein");
   const [quantity, setQuantity] = useState("");
-  const rows = useMemo(
-    () =>
-      s.inventory.filter(
-        (i) =>
-          `${i.name} ${foodCategory(i)} ${storageArea(i)}`
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ groupBy, sortBy }));
+    } catch {
+      /* private window: just don't remember */
+    }
+  }, [groupBy, sortBy]);
+
+  const inv = s.inventory;
+  const allAreas = [...new Set([...STORAGE_AREAS, ...inv.map(storageArea)])];
+  const counts = {
+    all: inv.length,
+    soon: inv.filter((i) => isUseSoon(i, today)).length,
+    low: inv.filter((i) => i.status === "low").length,
+    out: inv.filter((i) => i.status === "out").length,
+    check: inv.filter((i) => i.status === "check_amount" || !i.quantity.trim()).length,
+    staple: inv.filter((i) => i.cadence === "staple").length,
+  };
+  const matchTile = (i: InventoryItem) =>
+    tile === "all" ||
+    (tile === "soon" && isUseSoon(i, today)) ||
+    (tile === "low" && i.status === "low") ||
+    (tile === "out" && i.status === "out") ||
+    (tile === "check" && (i.status === "check_amount" || !i.quantity.trim())) ||
+    (tile === "staple" && i.cadence === "staple");
+
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const list = inv.filter(
+      (i) =>
+        (!needle ||
+          `${i.name} ${foodCategory(i)} ${storageArea(i)} ${i.notes}`
             .toLowerCase()
-            .includes(q.toLowerCase()) &&
-          (filter === "all" ||
-            (filter === "soon" && isUseSoon(i, localDate())) ||
-            (filter === "check" && ["check_amount", "low", "out"].includes(i.status))),
-      ),
-    [s.inventory, q, filter],
-  );
-  const allAreas = [...new Set([...STORAGE_AREAS, ...s.inventory.map(storageArea)])];
+            .includes(needle)) &&
+        (area === "all" || storageArea(i) === area) &&
+        matchTile(i),
+    );
+    const byName = (a: InventoryItem, b: InventoryItem) => a.name.localeCompare(b.name);
+    const cmp: Record<SortBy, (a: InventoryItem, b: InventoryItem) => number> = {
+      name: byName,
+      stock: (a, b) => STOCK_ORDER[a.status] - STOCK_ORDER[b.status] || byName(a, b),
+      useBy: (a, b) => (a.useBy ?? "9999").localeCompare(b.useBy ?? "9999") || byName(a, b),
+      category: (a, b) => foodCategory(a).localeCompare(foodCategory(b)) || byName(a, b),
+      area: (a, b) => storageArea(a).localeCompare(storageArea(b)) || byName(a, b),
+    };
+    return [...list].sort(cmp[sortBy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inv, q, area, tile, sortBy, today]);
+
+  const groups = useMemo(() => {
+    if (groupBy === "none") return [{ key: "All items", tone: "plain", items: rows }];
+    const keyOf = (i: InventoryItem) =>
+      groupBy === "area" ? storageArea(i) : groupBy === "category" ? foodCategory(i) : i.status;
+    const order =
+      groupBy === "area"
+        ? allAreas
+        : groupBy === "category"
+          ? [...new Set([...FOOD_CATEGORIES, ...rows.map(foodCategory)])]
+          : [...STATUSES].sort((a, b) => STOCK_ORDER[a] - STOCK_ORDER[b]);
+    return order
+      .map((key) => ({
+        key,
+        tone:
+          groupBy === "area"
+            ? (AREA_TONE[key] ?? "plain")
+            : groupBy === "status"
+              ? STATUS_TONE[key as InventoryStatus]
+              : "plain",
+        items: rows.filter((i) => keyOf(i) === key),
+      }))
+      .filter((g) => g.items.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, groupBy, inv]);
+
+  const tiles: { id: Tile; label: string; tone: string }[] = [
+    { id: "all", label: "All items", tone: "plain" },
+    { id: "soon", label: "Use soon", tone: "soon" },
+    { id: "low", label: "Low", tone: "low" },
+    { id: "out", label: "Out", tone: "out" },
+    { id: "check", label: "Check amount", tone: "check" },
+    { id: "staple", label: "Staples", tone: "ok" },
+  ];
+  const filtered = Boolean(q.trim() || area !== "all" || tile !== "all");
+
   return (
-    <div className="space-y-5">
-      <div className="kitchen-section-heading">
-        <div>
-          <h2>Know what’s at home.</h2>
-          <p>
-            Open a storage area, then a category. Update amounts as you use or restock ingredients.
-          </p>
-        </div>
-        <span className="kitchen-count">{s.inventory.length} items</span>
+    <div className="inv">
+      <div className="inv-tiles" role="group" aria-label="Inventory summary filters">
+        {tiles.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`inv-tile tone-${t.tone}`}
+            aria-pressed={tile === t.id}
+            onClick={() => setTile(tile === t.id && t.id !== "all" ? "all" : t.id)}
+          >
+            <b>{counts[t.id]}</b>
+            <span>{t.label}</span>
+          </button>
+        ))}
       </div>
-      <div className="inventory-toolbar">
-        <label className="inventory-search">
+
+      <div className="inv-bar">
+        <label className="inv-search">
           <Search className="size-4" />
           <input
             aria-label="Search inventory"
-            placeholder="Find an ingredient or category"
+            placeholder="Search items, notes, category"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
+          {q ? (
+            <button type="button" aria-label="Clear search" onClick={() => setQ("")}>
+              <X className="size-4" />
+            </button>
+          ) : null}
         </label>
-        <select
-          className="field"
-          aria-label="Inventory filter"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        >
-          <option value="all">All items</option>
-          <option value="soon">Use soon</option>
-          <option value="check">Low, out or unchecked</option>
-        </select>
-      </div>
-      <div className="inventory-areas">
-        {allAreas.map((area) => {
-          const items = rows.filter((i) => storageArea(i) === area);
-          const cats = [...new Set(items.map(foodCategory))].sort();
-          const open = areas[area] ?? Boolean(q || filter !== "all");
-          const Icon = area === "Fridge" ? Refrigerator : area === "Freezer" ? Snowflake : Package;
-          return (
-            <section className="inventory-area" key={area}>
+        <div className="inv-chips" role="group" aria-label="Storage area">
+          {["all", ...allAreas].map((a) => {
+            const Icon = a === "Fridge" ? Refrigerator : a === "Freezer" ? Snowflake : Package;
+            const n = a === "all" ? inv.length : inv.filter((i) => storageArea(i) === a).length;
+            return (
               <button
+                key={a}
                 type="button"
-                className="storage-heading"
-                aria-expanded={open}
-                onClick={() => setAreas({ ...areas, [area]: !open })}
+                className={`inv-chip tone-${AREA_TONE[a] ?? "plain"}`}
+                aria-pressed={area === a}
+                onClick={() => setArea(a)}
               >
-                <span className="storage-icon">
-                  <Icon className="size-5" />
-                </span>
-                <span>
-                  <b>{area}</b>
-                  <small>
-                    {items.length} {items.length === 1 ? "item" : "items"} · {cats.length}{" "}
-                    categories
-                  </small>
-                </span>
-                <ChevronDown
-                  className="size-5 ml-auto"
-                  style={{ transform: open ? "rotate(180deg)" : undefined }}
-                />
+                {a === "all" ? null : <Icon className="size-3.5" />}
+                {a === "all" ? "Everywhere" : a}
+                <small>{n}</small>
               </button>
-              {open ? (
-                <div className="storage-categories">
-                  {cats.length ? (
-                    cats.map((cat) => {
-                      const key = `${area}/${cat}`;
-                      const expanded = categories[key] ?? Boolean(q || filter !== "all");
-                      const catItems = items
-                        .filter((i) => foodCategory(i) === cat)
-                        .sort((a, b) => a.name.localeCompare(b.name));
-                      return (
-                        <div className="inventory-category" key={cat}>
-                          <button
-                            type="button"
-                            className="category-heading"
-                            aria-expanded={expanded}
-                            aria-label={`${area} ${cat}`}
-                            onClick={() => setCategories({ ...categories, [key]: !expanded })}
-                          >
-                            <ChevronDown
-                              className="size-4"
-                              style={{ transform: expanded ? "rotate(180deg)" : undefined }}
-                            />
-                            <b>{cat}</b>
-                            <span>{catItems.length}</span>
-                          </button>
-                          {expanded ? (
-                            <div className="inventory-items">
-                              {catItems.map((item) => (
-                                <InventoryRow item={item} key={item.id} />
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <p className="kitchen-help p-5">
-                      {q || filter !== "all"
-                        ? "No matching items here."
-                        : "No items in this storage area yet."}
-                    </p>
-                  )}
-                </div>
-              ) : null}
-            </section>
-          );
-        })}
-      </div>
-      <details className="kitchen-panel">
-        <summary className="kitchen-summary">
-          <span>Add an inventory item</span>
-          <Plus className="size-4" />
-        </summary>
-        <form
-          className="grid gap-3 mt-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            s.addInventory(name, { quantity, storageLocation: location, category });
-            setName("");
-            setQuantity("");
-            s.showToast(`Added to ${location}`);
-          }}
-        >
-          <label className="kitchen-label">
-            Ingredient
-            <input
-              className="field mt-1"
-              aria-label="New inventory ingredient"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            );
+          })}
+        </div>
+        <div className="inv-view">
+          <label>
+            Group
+            <select
+              className="inv-select"
+              aria-label="Group inventory by"
+              value={groupBy}
+              onChange={(e) => setPrefs({ groupBy: e.target.value as GroupBy, sortBy })}
+            >
+              <option value="area">Storage</option>
+              <option value="category">Category</option>
+              <option value="status">Stock</option>
+              <option value="none">No groups</option>
+            </select>
           </label>
-          <div className="kitchen-fields">
-            <label className="kitchen-label">
-              Storage
-              <select
-                className="field mt-1"
-                aria-label="New inventory storage"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              >
-                {STORAGE_AREAS.map((a) => (
-                  <option key={a}>{a}</option>
-                ))}
-              </select>
-            </label>
-            <label className="kitchen-label">
-              Category
-              <input
-                className="field mt-1"
-                aria-label="New inventory category"
-                list="food-categories"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              />
-            </label>
-            <label className="kitchen-label">
-              Amount, optional
-              <input
-                className="field mt-1"
-                aria-label="New inventory amount"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-              />
-            </label>
-          </div>
-          <Button type="submit" disabled={!name.trim()}>
-            Add ingredient
-          </Button>
-        </form>
-      </details>
+          <label>
+            Sort
+            <select
+              className="inv-select"
+              aria-label="Sort inventory by"
+              value={sortBy}
+              onChange={(e) => setPrefs({ groupBy, sortBy: e.target.value as SortBy })}
+            >
+              <option value="name">Name A–Z</option>
+              <option value="stock">Stock, worst first</option>
+              <option value="useBy">Use by, soonest</option>
+              <option value="category">Category</option>
+              <option value="area">Storage</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <form
+        className="inv-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          s.addInventory(name, { quantity, storageLocation: location });
+          s.showToast(`Added ${name.trim()} to ${location}`);
+          setName("");
+          setQuantity("");
+        }}
+      >
+        <Plus className="size-4 shrink-0" />
+        <input
+          aria-label="New inventory ingredient"
+          placeholder="Add an item…"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <input
+          aria-label="New inventory amount"
+          placeholder="Amount"
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+        />
+        <select
+          aria-label="New inventory storage"
+          value={location}
+          onChange={(e) => setLocation(e.target.value)}
+        >
+          {STORAGE_AREAS.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+        <button type="submit" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+
+      {groups.length ? (
+        <div className="inv-groups">
+          {groups.map((g) => {
+            const open = !folded[g.key];
+            const issues = g.items.filter((i) => ["low", "out"].includes(i.status)).length;
+            const label =
+              groupBy === "status" ? SHORT[g.key as InventoryStatus] : g.key;
+            return (
+              <section key={g.key} className={`inv-group tone-${g.tone}`}>
+                {groupBy === "none" ? null : (
+                  <button
+                    type="button"
+                    className="inv-group-head"
+                    aria-expanded={open}
+                    onClick={() => setFolded({ ...folded, [g.key]: open })}
+                  >
+                    <b>{label}</b>
+                    <span>{g.items.length}</span>
+                    {issues && groupBy !== "status" ? (
+                      <em>{issues} low/out</em>
+                    ) : null}
+                    <ChevronDown
+                      className="size-4 ml-auto"
+                      style={{ transform: open ? undefined : "rotate(-90deg)" }}
+                    />
+                  </button>
+                )}
+                {open ? (
+                  <div className="inv-table">
+                    <div className="inv-row inv-row-head" aria-hidden>
+                      <span>Item</span>
+                      <span>Amount</span>
+                      <span>Stock</span>
+                      <span>Where</span>
+                      <span>Use by</span>
+                      <span />
+                    </div>
+                    {g.items.map((item) => (
+                      <InventoryRow
+                        key={item.id}
+                        item={item}
+                        today={today}
+                        showCategory={groupBy !== "category"}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="inv-empty">
+          {filtered ? "Nothing matches these filters." : "No items yet. Add one above."}
+          {filtered ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQ("");
+                setArea("all");
+                setTile("all");
+              }}
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </p>
+      )}
+
       <datalist id="food-categories">
         {FOOD_CATEGORIES.map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
       <p className="kitchen-help">
-        Low or empty inventory is a reminder to check. It does not automatically add anything to
-        shopping.
+        Tap a number up top to filter. Low or out is a reminder to check; it never adds anything to
+        shopping by itself.
       </p>
     </div>
   );
 }
-function InventoryRow({ item }: { item: InventoryItem }) {
+
+function InventoryRow({
+  item,
+  today,
+  showCategory,
+}: {
+  item: InventoryItem;
+  today: string;
+  showCategory: boolean;
+}) {
   const s = useDaylight();
+  const [more, setMore] = useState(false);
+  const staple = item.cadence === "staple";
+  // Imported rows carry a long boilerplate note; keep it in ⋯, show only real notes inline.
+  const shownNote = /^Carried from/i.test(item.notes.trim()) ? "" : item.notes;
+  const due = !item.useBy ? "" : item.useBy <= today ? "past" : isUseSoon(item, today) ? "soon" : "";
   return (
-    <details className="inventory-row">
-      <summary>
-        <span>
-          <b>{item.name}</b>
-          <small>
-            {item.quantity || "Amount not checked"}
-            {item.cadence === "staple" ? " · staple" : ""}
-          </small>
+    <div className={`inv-item${more ? " is-open" : ""}`}>
+      <div className="inv-row">
+        <span className="inv-name">
+          <button
+            type="button"
+            className={`inv-star${staple ? " on" : ""}`}
+            aria-label={staple ? `${item.name} is a staple` : `Mark ${item.name} as a staple`}
+            aria-pressed={staple}
+            title="Staple"
+            onClick={() => s.updateInventory(item.id, { cadence: staple ? "weekly" : "staple" })}
+          >
+            <Star className="size-3.5" />
+          </button>
+          <span className="min-w-0">
+            <b>{item.name}</b>
+            {showCategory || shownNote ? (
+              <small title={item.notes || undefined}>
+                {showCategory ? foodCategory(item) : ""}
+                {showCategory && shownNote ? " · " : ""}
+                {shownNote}
+              </small>
+            ) : null}
+          </span>
         </span>
-        <Badge
-          tone={
-            item.status === "out"
-              ? "danger"
-              : ["low", "use_soon", "use_first"].includes(item.status)
-                ? "copper"
-                : "plain"
+        <input
+          className="inv-cell inv-amount"
+          aria-label={`${item.name} quantity`}
+          placeholder="—"
+          value={item.quantity}
+          onChange={(e) =>
+            s.updateInventory(item.id, {
+              quantity: e.target.value,
+              status: e.target.value.trim()
+                ? item.status === "check_amount"
+                  ? "fine"
+                  : item.status
+                : "check_amount",
+            })
           }
+        />
+        <select
+          className={`inv-cell inv-pill tone-${STATUS_TONE[item.status]}`}
+          aria-label={`${item.name} status`}
+          value={item.status}
+          onChange={(e) => s.updateInventory(item.id, { status: e.target.value as InventoryStatus })}
         >
-          {statusLabel(item.status)}
-        </Badge>
-        <ChevronDown className="size-4 shrink-0" />
-      </summary>
-      <div className="inventory-row-editor">
-        <div className="kitchen-fields">
-          <label className="kitchen-label">
-            Amount
-            <input
-              className="field mt-1"
-              aria-label={`${item.name} quantity`}
-              value={item.quantity}
-              onChange={(e) =>
-                s.updateInventory(item.id, {
-                  quantity: e.target.value,
-                  status: e.target.value.trim()
-                    ? item.status === "check_amount"
-                      ? "fine"
-                      : item.status
-                    : "check_amount",
-                })
-              }
-            />
-          </label>
-          <label className="kitchen-label">
-            Status
-            <select
-              className="field mt-1"
-              aria-label={`${item.name} status`}
-              value={item.status}
-              onChange={(e) =>
-                s.updateInventory(item.id, { status: e.target.value as InventoryStatus })
-              }
-            >
-              {(["fine", "use_soon", "use_first", "low", "out", "check_amount"] as const).map(
-                (st) => (
-                  <option key={st} value={st}>
-                    {statusLabel(st)}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
-          <label className="kitchen-label">
-            Storage
-            <select
-              className="field mt-1"
-              aria-label={`${item.name} storage`}
-              value={storageArea(item)}
-              onChange={(e) => s.updateInventory(item.id, { storageLocation: e.target.value })}
-            >
-              {[...new Set([...STORAGE_AREAS, storageArea(item)])].map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </label>
-          <label className="kitchen-label">
+          {STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {SHORT[st]}
+            </option>
+          ))}
+        </select>
+        <select
+          className="inv-cell inv-where"
+          aria-label={`${item.name} storage`}
+          value={storageArea(item)}
+          onChange={(e) => s.updateInventory(item.id, { storageLocation: e.target.value })}
+        >
+          {[...new Set([...STORAGE_AREAS, storageArea(item)])].map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+        <label className={`inv-cell inv-date${due ? ` due-${due}` : ""}`}>
+          <span>{item.useBy ? shortDate(item.useBy) : "—"}</span>
+          <input
+            type="date"
+            aria-label={`${item.name} use by`}
+            value={item.useBy ?? ""}
+            onChange={(e) => s.updateInventory(item.id, { useBy: e.target.value || undefined })}
+          />
+        </label>
+        <button
+          type="button"
+          className="inv-more"
+          aria-expanded={more}
+          aria-label={`More for ${item.name}`}
+          onClick={() => setMore(!more)}
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </div>
+      {more ? (
+        <div className="inv-extra">
+          <label>
             Category
             <input
               key={item.category}
-              className="field mt-1"
+              className="field"
               aria-label={`${item.name} category`}
               list="food-categories"
               defaultValue={foodCategory(item)}
@@ -306,37 +477,26 @@ function InventoryRow({ item }: { item: InventoryItem }) {
               }}
             />
           </label>
-          <label className="kitchen-label">
-            Use by, optional
+          <label>
+            Notes
             <input
-              className="field mt-1"
-              aria-label={`${item.name} use by`}
-              type="date"
-              value={item.useBy ?? ""}
-              onChange={(e) => s.updateInventory(item.id, { useBy: e.target.value || undefined })}
+              className="field"
+              aria-label={`${item.name} inventory notes`}
+              value={item.notes}
+              onChange={(e) => s.updateInventory(item.id, { notes: e.target.value })}
             />
           </label>
+          {item.useBy ? (
+            <button
+              type="button"
+              className="inv-link"
+              onClick={() => s.updateInventory(item.id, { useBy: undefined })}
+            >
+              Clear use-by date
+            </button>
+          ) : null}
         </div>
-        <label className="flex items-center gap-2 min-h-11 text-sm mt-3">
-          <input
-            type="checkbox"
-            checked={item.cadence === "staple"}
-            onChange={(e) =>
-              s.updateInventory(item.id, { cadence: e.target.checked ? "staple" : "weekly" })
-            }
-          />
-          Include in my staple check
-        </label>
-        <label className="kitchen-label block mt-2">
-          Notes
-          <input
-            className="field mt-1"
-            aria-label={`${item.name} inventory notes`}
-            value={item.notes}
-            onChange={(e) => s.updateInventory(item.id, { notes: e.target.value })}
-          />
-        </label>
-      </div>
-    </details>
+      ) : null}
+    </div>
   );
 }
