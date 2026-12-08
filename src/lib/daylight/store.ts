@@ -3,7 +3,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { localDate, localTime } from "./dates";
 import { SEED_INVENTORY, SEED_MEALS, SEED_PREP, SEED_RECIPES, INGREDIENT_PREP_IDEAS, SEED_STARTER_INVENTORY, SEED_STARTER_MEALS } from "./food-seed";
 import { SCHEMA_VERSION, STORAGE_KEY, BACKUP_KEY, BACKUP_KEY_V3, migratePersisted } from "./migrate";
-import { ingredientKey, prepIngredients, upgradeFoodWorkspace } from "./kitchen";
+import { foodCategory, ingredientKey, prepIngredients, restockChange, STAPLE_OUT_SOURCE, upgradeFoodWorkspace } from "./kitchen";
 import { exerciseById } from "./exercises";
 import { effectiveExerciseId, lastSet, newId, prescribedDefaults, slotOptions, variantKey } from "./logic";
 import { activePlan, dayTemplate, seedPlan } from "./plan";
@@ -284,8 +284,10 @@ type Actions = {
   unplanMeal: (weekday: number, mealId: string) => void;
   addSavedMeal: (meal: { name: string; ingredientNames: string[]; proteinGrams: number | null; minutes: number | null; noCook: boolean }) => void;
   togglePin: (mealId: string) => void;
-  updateInventory: (id: string, patch: Partial<InventoryItem>) => void;
+  /** Returns "add" or "remove" when the edit moved this item on or off the shopping list. */
+  updateInventory: (id: string, patch: Partial<InventoryItem>) => "add" | "remove" | null;
   addInventory: (name: string, details?: Partial<InventoryItem>) => void;
+  removeInventory: (id: string) => void;
   resolveUseSoon: (id: string, outcome: "used" | "tossed") => void;
   addShopping: (name: string, quantity: string, source: string) => void;
   removeShopping: (id: string) => void;
@@ -1113,8 +1115,32 @@ export const useDaylight = create<Data & Actions>()(
         set(saved({ savedMeals: meals }));
       },
       updateInventory: (id, patch) => {
-        set(saved({ inventory: get().inventory.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
+        const current = get().inventory.find((item) => item.id === id);
+        if (!current) return null;
+        const inventory = get().inventory.map((item) => (item.id === id ? { ...item, ...patch } : item));
+        let shopping = get().shopping;
+        const change =
+          patch.status === undefined && patch.cadence === undefined
+            ? null
+            : restockChange(inventory.find((item) => item.id === id)!, inventory, shopping);
+        if (change === "add")
+          shopping = [
+            ...shopping,
+            { id: newId(), name: current.name, quantity: "", checked: false, source: STAPLE_OUT_SOURCE },
+          ];
+        if (change === "remove")
+          shopping = shopping.filter(
+            (row) =>
+              !(
+                row.source === STAPLE_OUT_SOURCE &&
+                !row.checked &&
+                ingredientKey(row.name) === ingredientKey(current.name)
+              ),
+          );
+        set(saved({ inventory, shopping }));
+        return change;
       },
+      removeInventory: (id) => set(saved({ inventory: get().inventory.filter((item) => item.id !== id) })),
       addInventory: (name, details = {}) => {
         const trimmed = name.trim();
         if (!trimmed) return;
@@ -1123,7 +1149,8 @@ export const useDaylight = create<Data & Actions>()(
           id: newId(),
           name: trimmed,
           quantity: details.quantity ?? "",
-          category: details.category ?? "Snacks & other",
+          // A new item lands in the category its name suggests, not at the bottom of "Snacks & other".
+          category: details.category ?? foodCategory({ name: trimmed, category: "" }),
           cadence: details.cadence ?? "weekly",
           storageLocation: details.storageLocation ?? "Pantry",
           status: details.status ?? (details.quantity?.trim() ? "fine" : "check_amount"),
@@ -1152,7 +1179,8 @@ export const useDaylight = create<Data & Actions>()(
         if (match) {
           get().updateInventory(match.id, {
             quantity: item.quantity || match.quantity,
-            status: item.quantity ? "fine" : "check_amount",
+            // Bought and put away means it's on the shelf, even without an amount.
+            status: item.quantity || match.status === "out" ? "fine" : "check_amount",
           });
           return;
         }

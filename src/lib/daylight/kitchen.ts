@@ -29,7 +29,7 @@ export function foodCategory(item: Pick<InventoryItem, "name" | "category">): st
   if (item.category && !["Frozen", "Pantry", "Other"].includes(item.category)) return item.category;
   const name = ingredientKey(item.name);
   if (/chicken|tuna|eggs|protein powder/.test(name)) return "Protein";
-  if (/milk|yogurt|cheese/.test(name)) return "Dairy";
+  if (/milk|yogurt|cheese|butter/.test(name)) return "Dairy";
   if (/corn|beans|potato|cucumber|strawberr|banana/.test(name)) return "Produce";
   if (/rice|dough|tortilla|pierogi|ravioli/.test(name)) return "Grains & starches";
   if (/salt|pepper|curry|garlic powder/.test(name)) return "Seasonings";
@@ -80,6 +80,38 @@ export type KitchenNeed = {
 export function shoppingChoice(need: KitchenNeed, explicit?: boolean): boolean {
   return explicit ?? (!need.staple && need.stock === "missing");
 }
+
+export const isStaple = (item: Pick<InventoryItem, "cadence">) => item.cadence === "staple";
+/** Source tag on the shopping row Body adds when a staple runs out, so it knows which rows are its own. */
+export const STAPLE_OUT_SOURCE = "Staple ran out";
+/**
+ * What an inventory edit means for the shopping list. A staple that runs out is bought; marked
+ * back in stock (or no longer a staple), its own row comes off. Rotating items never touch
+ * shopping by themselves.
+ */
+export function restockChange(
+  changed: Pick<InventoryItem, "name" | "cadence" | "status">,
+  inventory: Pick<InventoryItem, "name" | "status">[],
+  shopping: Pick<ShoppingItem, "name" | "source" | "checked">[],
+): "add" | "remove" | null {
+  const key = ingredientKey(changed.name);
+  const ours = shopping.some(
+    (row) => !row.checked && row.source === STAPLE_OUT_SOURCE && ingredientKey(row.name) === key,
+  );
+  if (!isStaple(changed)) return ours ? "remove" : null;
+  if (changed.status === "out")
+    return shopping.some((row) => !row.checked && ingredientKey(row.name) === key)
+      ? null
+      : "add";
+  const stocked = ["fine", "use_soon", "use_first"].includes(changed.status);
+  const anyOut = inventory.some((i) => ingredientKey(i.name) === key && i.status === "out");
+  return stocked && !anyOut && ours ? "remove" : null;
+}
+/** Whether an unchecked shopping row exists for this ingredient. */
+export const onShoppingList = (
+  name: string,
+  shopping: Pick<ShoppingItem, "name" | "checked">[],
+) => shopping.some((row) => !row.checked && ingredientKey(row.name) === ingredientKey(name));
 
 export function ingredientNeeds(prep: PrepTask[], inventory: InventoryItem[]): KitchenNeed[] {
   const needs = new Map<string, KitchenNeed>();
