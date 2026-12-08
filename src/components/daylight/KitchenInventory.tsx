@@ -7,10 +7,18 @@ import {
   Search,
   Snowflake,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { FOOD_CATEGORIES, STORAGE_AREAS, foodCategory, storageArea } from "@/lib/daylight/kitchen";
+import {
+  FOOD_CATEGORIES,
+  STORAGE_AREAS,
+  foodCategory,
+  isStaple,
+  onShoppingList,
+  storageArea,
+} from "@/lib/daylight/kitchen";
 import { isUseSoon } from "@/lib/daylight/foodplan";
 import { localDate } from "@/lib/daylight/dates";
 import { useDaylight } from "@/lib/daylight/store";
@@ -47,6 +55,29 @@ const STATUS_TONE: Record<InventoryStatus, string> = {
   check_amount: "check",
 };
 const AREA_TONE: Record<string, string> = { Fridge: "fridge", Freezer: "freezer", Pantry: "pantry" };
+/** One color per category: on sub-headers inside a storage group and on Category groups. */
+const CATEGORY_TONE: Record<string, string> = {
+  Protein: "protein",
+  Dairy: "dairy",
+  Produce: "produce",
+  "Grains & starches": "grains",
+  "Sauces & condiments": "sauces",
+  Seasonings: "seasonings",
+  "Baking & breakfast": "baking",
+  "Snacks & other": "snacks",
+};
+const categoryTone = (category: string) => CATEGORY_TONE[category] ?? "plain";
+/** Split a storage group by category: Pantry › Seasonings, Pantry › Baking & breakfast… */
+function byCategory(items: InventoryItem[]) {
+  const known = FOOD_CATEGORIES.filter((c) => items.some((i) => foodCategory(i) === c));
+  const custom = [...new Set(items.map(foodCategory))]
+    .filter((c) => !FOOD_CATEGORIES.includes(c))
+    .sort((a, b) => a.localeCompare(b));
+  return [...known, ...custom].map((key) => ({
+    key,
+    items: items.filter((i) => foodCategory(i) === key),
+  }));
+}
 const PREFS_KEY = "daylight.inventoryView.v1";
 
 function loadPrefs(): { groupBy: GroupBy; sortBy: SortBy } {
@@ -143,7 +174,9 @@ export function KitchenInventory() {
             ? (AREA_TONE[key] ?? "plain")
             : groupBy === "status"
               ? STATUS_TONE[key as InventoryStatus]
-              : "plain",
+              : groupBy === "category"
+                ? categoryTone(key)
+                : "plain",
         items: rows.filter((i) => keyOf(i) === key),
       }))
       .filter((g) => g.items.length);
@@ -284,11 +317,23 @@ export function KitchenInventory() {
 
       {groups.length ? (
         <div className="inv-groups">
-          {groups.map((g) => {
+          {groups.map((g, gi) => {
             const open = !folded[g.key];
             const issues = g.items.filter((i) => ["low", "out"].includes(i.status)).length;
             const label =
               groupBy === "status" ? SHORT[g.key as InventoryStatus] : g.key;
+            // Storage groups always show their categories as sub-headers; nothing to open.
+            const subs = groupBy === "area" ? byCategory(g.items) : null;
+            const rows = (items: InventoryItem[], showCategory: boolean) =>
+              items.map((item) => (
+                <InventoryRow
+                  key={item.id}
+                  item={item}
+                  today={today}
+                  showCategory={showCategory}
+                  listed={onShoppingList(item.name, s.shopping)}
+                />
+              ));
             return (
               <section key={g.key} className={`inv-group tone-${g.tone}`}>
                 {groupBy === "none" ? null : (
@@ -310,24 +355,26 @@ export function KitchenInventory() {
                   </button>
                 )}
                 {open ? (
-                  <div className="inv-table">
-                    <div className="inv-row inv-row-head" aria-hidden>
-                      <span>Item</span>
-                      <span>Amount</span>
-                      <span>Stock</span>
-                      <span>Where</span>
-                      <span>Use by</span>
-                      <span />
-                    </div>
-                    {g.items.map((item) => (
-                      <InventoryRow
-                        key={item.id}
-                        item={item}
-                        today={today}
-                        showCategory={groupBy !== "category"}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    {gi === 0 ? <ColumnHead /> : null}
+                    {subs
+                      ? subs.map((sub) => {
+                          const subIssues = sub.items.filter((i) =>
+                            ["low", "out"].includes(i.status),
+                          ).length;
+                          return (
+                            <div key={sub.key} className={`inv-sub tone-${categoryTone(sub.key)}`}>
+                              <div className="inv-sub-head">
+                                <b>{sub.key}</b>
+                                <span>{sub.items.length}</span>
+                                {subIssues ? <em>{subIssues} low/out</em> : null}
+                              </div>
+                              {rows(sub.items, false)}
+                            </div>
+                          );
+                        })
+                      : rows(g.items, groupBy !== "category")}
+                  </>
                 ) : null}
               </section>
             );
@@ -357,9 +404,22 @@ export function KitchenInventory() {
         ))}
       </datalist>
       <p className="kitchen-help">
-        Tap a number up top to filter. Low or out is a reminder to check; it never adds anything to
-        shopping by itself.
+        Tap a number up top to filter. Low or out is only a reminder for rotating items. A staple
+        (gold star) goes on your shopping list the moment you mark it out.
       </p>
+    </div>
+  );
+}
+
+function ColumnHead() {
+  return (
+    <div className="inv-row inv-row-head" aria-hidden>
+      <span>Item</span>
+      <span>Amount</span>
+      <span>Stock</span>
+      <span>Where</span>
+      <span>Use by</span>
+      <span />
     </div>
   );
 }
@@ -368,17 +428,30 @@ function InventoryRow({
   item,
   today,
   showCategory,
+  listed,
 }: {
   item: InventoryItem;
   today: string;
   showCategory: boolean;
+  /** An unchecked row for this ingredient is on the shopping list. */
+  listed: boolean;
 }) {
   const s = useDaylight();
   const [more, setMore] = useState(false);
-  const staple = item.cadence === "staple";
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const staple = isStaple(item);
   // Imported rows carry a long boilerplate note; keep it in ⋯, show only real notes inline.
   const shownNote = /^Carried from/i.test(item.notes.trim()) ? "" : item.notes;
+  const detail = [showCategory ? foodCategory(item) : "", shownNote].filter(Boolean);
   const due = !item.useBy ? "" : item.useBy <= today ? "past" : isUseSoon(item, today) ? "soon" : "";
+  const setStatus = (status: InventoryStatus) => {
+    if (s.updateInventory(item.id, { status }) === "add")
+      s.showToast(`${item.name} is out — added to your shopping list`);
+  };
+  const toggleStaple = () => {
+    if (s.updateInventory(item.id, { cadence: staple ? "weekly" : "staple" }) === "add")
+      s.showToast(`${item.name} is out — added to your shopping list`);
+  };
   return (
     <div className={`inv-item${more ? " is-open" : ""}`}>
       <div className="inv-row">
@@ -388,18 +461,18 @@ function InventoryRow({
             className={`inv-star${staple ? " on" : ""}`}
             aria-label={staple ? `${item.name} is a staple` : `Mark ${item.name} as a staple`}
             aria-pressed={staple}
-            title="Staple"
-            onClick={() => s.updateInventory(item.id, { cadence: staple ? "weekly" : "staple" })}
+            title="Staple: goes to shopping when it runs out"
+            onClick={toggleStaple}
           >
-            <Star className="size-3.5" />
+            <Star className="size-4" />
           </button>
           <span className="min-w-0">
             <b>{item.name}</b>
-            {showCategory || shownNote ? (
+            {detail.length || listed ? (
               <small title={item.notes || undefined}>
-                {showCategory ? foodCategory(item) : ""}
-                {showCategory && shownNote ? " · " : ""}
-                {shownNote}
+                {detail.join(" · ")}
+                {detail.length && listed ? " · " : ""}
+                {listed ? <span className="inv-listed">On shopping list</span> : null}
               </small>
             ) : null}
           </span>
@@ -424,7 +497,7 @@ function InventoryRow({
           className={`inv-cell inv-pill tone-${STATUS_TONE[item.status]}`}
           aria-label={`${item.name} status`}
           value={item.status}
-          onChange={(e) => s.updateInventory(item.id, { status: e.target.value as InventoryStatus })}
+          onChange={(e) => setStatus(e.target.value as InventoryStatus)}
         >
           {STATUSES.map((st) => (
             <option key={st} value={st}>
@@ -464,6 +537,26 @@ function InventoryRow({
       {more ? (
         <div className="inv-extra">
           <label>
+            Name
+            <input
+              key={item.name}
+              className="field"
+              aria-label={`${item.name} name`}
+              defaultValue={item.name}
+              onBlur={(e) => {
+                const next = e.target.value.trim();
+                if (next && next !== item.name) s.updateInventory(item.id, { name: next });
+                else e.target.value = item.name;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Escape") {
+                  if (e.key === "Escape") e.currentTarget.value = item.name;
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+          </label>
+          <label>
             Category
             <input
               key={item.category}
@@ -474,6 +567,10 @@ function InventoryRow({
               onBlur={(e) => {
                 if (e.target.value.trim())
                   s.updateInventory(item.id, { category: e.target.value.trim() });
+                else e.target.value = foodCategory(item);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
               }}
             />
           </label>
@@ -486,15 +583,62 @@ function InventoryRow({
               onChange={(e) => s.updateInventory(item.id, { notes: e.target.value })}
             />
           </label>
-          {item.useBy ? (
+          <div className="inv-extra-actions">
             <button
               type="button"
-              className="inv-link"
-              onClick={() => s.updateInventory(item.id, { useBy: undefined })}
+              className={`inv-toggle${staple ? " on" : ""}`}
+              aria-pressed={staple}
+              onClick={toggleStaple}
             >
-              Clear use-by date
+              <Star className="size-3.5" />
+              Staple
             </button>
-          ) : null}
+            <span className="inv-hint">
+              {staple
+                ? "Always restocked: goes to shopping when it runs out."
+                : "Rotating: bought only when you add it."}
+            </span>
+            {item.useBy ? (
+              <button
+                type="button"
+                className="inv-link"
+                onClick={() => s.updateInventory(item.id, { useBy: undefined })}
+              >
+                Clear use-by date
+              </button>
+            ) : null}
+            {confirmDelete ? (
+              <span className="inv-confirm" role="group" aria-label={`Delete ${item.name}`}>
+                Delete this item?
+                <button
+                  type="button"
+                  className="inv-danger fill"
+                  onClick={() => {
+                    s.removeInventory(item.id);
+                    s.showToast(`Deleted ${item.name}`);
+                  }}
+                >
+                  Yes, delete
+                </button>
+                <button
+                  type="button"
+                  className="inv-link"
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Keep
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="inv-danger inv-delete"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="size-3.5" />
+                Delete
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
     </div>

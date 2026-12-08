@@ -6,6 +6,9 @@ import {
   kitchenStock,
   readyIngredients,
   shoppingChoice,
+  restockChange,
+  onShoppingList,
+  STAPLE_OUT_SOURCE,
   shoppingReview,
   storageArea,
   foodCategory,
@@ -120,4 +123,27 @@ test("legacy cupboard locations and broad categories become usable storage hiera
   assert.equal(foodCategory(item("Rice", "out")), "Grains & starches");
   assert.equal(foodCategory({ name: "Chicken nuggets", category: "Frozen" }), "Protein");
   assert.equal(foodCategory({ name: "Milk", category: "My dairy" }), "My dairy");
+});
+test("a staple that runs out is bought once and comes off the list when it is back in stock; rotating items never touch it", () => {
+  const eggs = { ...item("Eggs", "fine"), cadence: "staple" };
+  const out = { ...eggs, status: "out" as const };
+  const own = { name: "Eggs", quantity: "", checked: false, source: STAPLE_OUT_SOURCE };
+  const mine = { ...own, source: "Added by you" };
+  assert.equal(restockChange(out, [out], []), "add", "runs out: bought");
+  assert.equal(restockChange(out, [out], [mine]), null, "already on the list: not twice");
+  assert.equal(restockChange(item("Rice", "out"), [], []), null, "rotating item: only a reminder");
+  assert.equal(restockChange({ ...eggs, status: "fine" }, [], [own]), "remove", "back in stock");
+  assert.equal(restockChange({ ...eggs, status: "use_soon" }, [], [own]), "remove", "back in stock");
+  assert.equal(restockChange({ ...eggs, status: "fine" }, [], [mine]), null, "a row you added yourself stays");
+  assert.equal(restockChange({ ...eggs, status: "fine" }, [], [{ ...own, checked: true }]), null, "bought, waiting to be put away");
+  assert.equal(restockChange({ ...eggs, status: "low" }, [], [own]), null, "still needs buying");
+  assert.equal(restockChange({ ...eggs, status: "check_amount" }, [], [own]), null, "amount unclear: keep the reminder");
+  assert.equal(restockChange({ ...eggs, status: "fine" }, [{ ...out }], [own]), null, "another lot is still out");
+  assert.equal(restockChange({ ...out, cadence: "weekly" }, [out], [own]), "remove", "no longer a staple");
+  assert.equal(onShoppingList(" eggs ", [own, { ...mine, checked: true }]), true);
+  assert.equal(onShoppingList("Eggs", [{ ...own, checked: true }]), false);
+});
+test("a new item's name picks its category, butter included", () => {
+  assert.equal(foodCategory({ name: "Butter", category: "" }), "Dairy");
+  assert.equal(foodCategory({ name: "Something new", category: "" }), "Snacks & other");
 });

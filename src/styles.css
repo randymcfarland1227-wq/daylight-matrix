@@ -655,6 +655,9 @@ a { text-underline-offset: 3px; }
 .inv .tone-ok { --t: #3f7a5c; } .inv .tone-soon { --t: #9a7416; } .inv .tone-low { --t: #c0682a; }
 .inv .tone-out { --t: #b04a2c; } .inv .tone-check { --t: #6b7280; } .inv .tone-plain { --t: var(--accent); }
 .inv .tone-fridge { --t: #2f7d86; } .inv .tone-freezer { --t: #3b64a0; } .inv .tone-pantry { --t: #a87b26; }
+.inv .tone-protein { --t: #b02a5b; } .inv .tone-dairy { --t: #5560c8; } .inv .tone-produce { --t: #2f8f4e; }
+.inv .tone-grains { --t: #7e8c12; } .inv .tone-sauces { --t: #cf5f14; } .inv .tone-seasonings { --t: #7b3fa6; }
+.inv .tone-baking { --t: #8a5230; } .inv .tone-snacks { --t: #5f6b7a; }
 .inv-tiles { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 8px; }
 .inv-tile { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border-radius: 10px; text-align: left;
   background: color-mix(in srgb, var(--t) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--t) 28%, var(--line)); border-left: 4px solid var(--t); }
@@ -694,7 +697,8 @@ a { text-underline-offset: 3px; }
 .inv-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .inv-name b { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inv-name small { display: block; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.inv-star { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--line); flex-shrink: 0; }
+.inv-listed { color: #3f7a5c; font-weight: 650; }
+.inv-star { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: color-mix(in srgb, var(--ink-soft) 50%, transparent); flex-shrink: 0; }
 .inv-star:hover { color: var(--ink-soft); } .inv-star.on { color: #c2993a; } .inv-star.on svg { fill: currentColor; }
 .inv-cell { min-width: 0; height: 30px; border-radius: 6px; font-size: 13px; color: var(--ink); background: transparent; border: 1px solid transparent; padding: 0 6px; }
 .inv-cell:hover, .inv-cell:focus, .inv-cell:focus-within { border-color: var(--line); background: var(--surface); outline: none; }
@@ -706,12 +710,28 @@ a { text-underline-offset: 3px; }
 .inv-date.due-soon { color: #9a7416; font-weight: 650; } .inv-date.due-past { color: #b04a2c; font-weight: 700; }
 .inv-more { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--ink-soft); }
 .inv-more:hover, .inv-more[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
-.inv-extra { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) auto; align-items: end; gap: 10px; padding: 4px 10px 12px 38px; }
+.inv-extra { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.8fr); align-items: end; gap: 8px 10px; padding: 4px 10px 10px 38px; }
 .inv-extra label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
 .inv-extra .field { min-height: 36px; font-size: 14px; }
 .inv-link { font-size: 13px; color: var(--accent); text-decoration: underline; min-height: 36px; }
 .inv-empty { display: flex; align-items: center; gap: 12px; padding: 18px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; color: var(--ink-soft); }
 .inv-empty button { color: var(--accent); font-weight: 650; text-decoration: underline; }
+/* Sub-header: a category inside a storage group (Pantry › Seasonings). Always open. */
+.inv-sub-head { display: flex; align-items: center; gap: 8px; padding: 5px 12px; font-size: 13px; font-weight: 700; color: var(--t); background: color-mix(in srgb, var(--t) 8%, var(--surface)); border-top: 1px solid color-mix(in srgb, var(--t) 35%, var(--line)); }
+.inv-row-head + .inv-sub .inv-sub-head, .inv-group-head + .inv-sub .inv-sub-head { border-top: 0; }
+.inv-sub-head span { font-size: 11px; font-weight: 650; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--t) 16%, transparent); color: var(--t); }
+.inv-sub-head em { font-style: normal; margin-left: auto; font-size: 12px; font-weight: 600; color: #b04a2c; }
+.inv-extra-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.inv-toggle { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 650; border: 1px solid var(--line); color: var(--ink-soft); }
+.inv-toggle.on { color: #8a6a12; border-color: #c2993a; background: color-mix(in srgb, #c2993a 16%, transparent); }
+.inv-toggle.on svg { fill: currentColor; }
+.inv-hint { font-size: 12px; color: var(--ink-soft); }
+.inv-danger { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 650; color: #b04a2c; border: 1px solid transparent; }
+.inv-danger:hover { border-color: #b04a2c; background: color-mix(in srgb, #b04a2c 8%, transparent); }
+.inv-danger.fill { background: #b04a2c; border-color: #b04a2c; color: #fff; }
+.inv-delete { margin-left: auto; }
+.inv-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; font-weight: 600; color: #b04a2c; }
+.inv-confirm .inv-link { color: var(--ink-soft); text-decoration: none; padding: 0 4px; }
 @media (max-width: 900px) { .inv-tiles { grid-template-columns: repeat(3, minmax(0,1fr)); } .inv-view { margin-left: 0; } }
 @media (max-width: 640px) {
   .inv-row-head { display: none; }
@@ -721,6 +741,7 @@ a { text-underline-offset: 3px; }
   .inv-row { grid-template-columns: minmax(0,1fr) 92px 44px; }
   .inv-extra { grid-template-columns: minmax(0,1fr); padding-left: 10px; }
   .inv-add { flex-wrap: wrap; padding-left: 10px; } .inv-add input:nth-of-type(2) { flex: 1 1 0; } .inv-add select { flex: 0 0 auto; } .inv-add > svg { display: none; } .inv-add input:first-of-type { flex-basis: 100%; border-bottom: 1px solid var(--line); }
+  .inv-delete, .inv-confirm { margin-left: 0; }
   .inv-chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; } .inv-chip { flex-shrink: 0; }
   .inv-tile { padding: 8px 10px; } .inv-tile b { font-size: 20px; }
 }
