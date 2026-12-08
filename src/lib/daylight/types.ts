@@ -269,6 +269,8 @@ export type InventoryItem = {
   notes: string;
   /** Optional date (YYYY-MM-DD) to use it by. Drives the use-soon list. */
   useBy?: string;
+  /** How many Instacart orders in that year had this item. Set once by "Add my staples". */
+  instacart?: { year: number; orders: number; total: number };
 };
 
 export type Recipe = {

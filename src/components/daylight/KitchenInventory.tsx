@@ -20,6 +20,7 @@ import {
   storageArea,
 } from "@/lib/daylight/kitchen";
 import { isUseSoon } from "@/lib/daylight/foodplan";
+import { findStapleRow, STAPLE_SUGGESTIONS } from "@/lib/daylight/instacart-staples";
 import { localDate } from "@/lib/daylight/dates";
 import { useDaylight } from "@/lib/daylight/store";
 import type { InventoryItem, InventoryStatus } from "@/lib/daylight/types";
@@ -79,6 +80,8 @@ function byCategory(items: InventoryItem[]) {
   }));
 }
 const PREFS_KEY = "daylight.inventoryView.v1";
+/** Set once "Add my staples" has been tapped on this device. */
+const STAPLES_KEY = "daylight.staplesAdded.v1";
 
 function loadPrefs(): { groupBy: GroupBy; sortBy: SortBy } {
   try {
@@ -106,6 +109,13 @@ export function KitchenInventory() {
   const [name, setName] = useState("");
   const [location, setLocation] = useState("Fridge");
   const [quantity, setQuantity] = useState("");
+  const [staplesDone, setStaplesDone] = useState(() => {
+    try {
+      return localStorage.getItem(STAPLES_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     try {
@@ -116,6 +126,13 @@ export function KitchenInventory() {
   }, [groupBy, sortBy]);
 
   const inv = s.inventory;
+  // Suggestions still waiting: no matching row, or a row that isn't a staple yet.
+  const pendingStaples = staplesDone
+    ? []
+    : STAPLE_SUGGESTIONS.filter((suggestion) => {
+        const row = findStapleRow(inv, suggestion);
+        return !row || !isStaple(row);
+      });
   const allAreas = [...new Set([...STORAGE_AREAS, ...inv.map(storageArea)])];
   const counts = {
     all: inv.length,
@@ -315,6 +332,36 @@ export function KitchenInventory() {
         </button>
       </form>
 
+      {pendingStaples.length ? (
+        <div className="inv-staples">
+          <button
+            type="button"
+            className="inv-staples-btn"
+            onClick={() => {
+              const c = s.addMyStaples();
+              try {
+                localStorage.setItem(STAPLES_KEY, "1");
+              } catch {
+                /* private window: the button simply comes back next time */
+              }
+              setStaplesDone(true);
+              s.showToast(
+                (!c.starred
+                  ? `${c.added} staples added`
+                  : !c.added
+                    ? `${c.starred} starred as staples`
+                    : `${c.starred} starred, ${c.added} added as staples`) +
+                  (c.toShopping ? `. ${c.toShopping} went to shopping` : ""),
+              );
+            }}
+          >
+            <Star className="size-3.5" />
+            Add my staples · {pendingStaples.length}
+          </button>
+          <span>Your repeat buys from Instacart</span>
+        </div>
+      ) : null}
+
       {groups.length ? (
         <div className="inv-groups">
           {groups.map((g, gi) => {
@@ -442,7 +489,19 @@ function InventoryRow({
   const staple = isStaple(item);
   // Imported rows carry a long boilerplate note; keep it in ⋯, show only real notes inline.
   const shownNote = /^Carried from/i.test(item.notes.trim()) ? "" : item.notes;
-  const detail = [showCategory ? foodCategory(item) : "", shownNote].filter(Boolean);
+  // The Instacart count is the finding from "Add my staples"; hold on the line to see the whole sentence.
+  const ic = item.instacart;
+  const detail = [
+    ic ? `${ic.orders} Instacart orders in ${ic.year}` : "",
+    showCategory ? foodCategory(item) : "",
+    shownNote,
+  ].filter(Boolean);
+  const detailTitle = [
+    ic ? `Instacart: bought in ${ic.orders} of ${ic.total} orders in ${ic.year}` : "",
+    item.notes,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const due = !item.useBy ? "" : item.useBy <= today ? "past" : isUseSoon(item, today) ? "soon" : "";
   const setStatus = (status: InventoryStatus) => {
     if (s.updateInventory(item.id, { status }) === "add")
@@ -469,7 +528,7 @@ function InventoryRow({
           <span className="min-w-0">
             <b>{item.name}</b>
             {detail.length || listed ? (
-              <small title={item.notes || undefined}>
+              <small title={detailTitle || undefined}>
                 {detail.join(" · ")}
                 {detail.length && listed ? " · " : ""}
                 {listed ? <span className="inv-listed">On shopping list</span> : null}
