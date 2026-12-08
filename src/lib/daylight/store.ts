@@ -3,7 +3,8 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { localDate, localTime } from "./dates";
 import { SEED_INVENTORY, SEED_MEALS, SEED_PREP, SEED_RECIPES, INGREDIENT_PREP_IDEAS, SEED_STARTER_INVENTORY, SEED_STARTER_MEALS } from "./food-seed";
 import { SCHEMA_VERSION, STORAGE_KEY, BACKUP_KEY, BACKUP_KEY_V3, migratePersisted } from "./migrate";
-import { foodCategory, ingredientKey, prepIngredients, restockChange, STAPLE_OUT_SOURCE, upgradeFoodWorkspace } from "./kitchen";
+import { foodCategory, ingredientKey, isStaple, prepIngredients, restockChange, STAPLE_OUT_SOURCE, upgradeFoodWorkspace } from "./kitchen";
+import { INSTACART, findStapleRow, STAPLE_SUGGESTIONS } from "./instacart-staples";
 import { exerciseById } from "./exercises";
 import { effectiveExerciseId, lastSet, newId, prescribedDefaults, slotOptions, variantKey } from "./logic";
 import { activePlan, dayTemplate, seedPlan } from "./plan";
@@ -288,6 +289,8 @@ type Actions = {
   updateInventory: (id: string, patch: Partial<InventoryItem>) => "add" | "remove" | null;
   addInventory: (name: string, details?: Partial<InventoryItem>) => void;
   removeInventory: (id: string) => void;
+  /** Stars the Instacart repeat buys already in inventory and adds the rest. Counts feed the toast. */
+  addMyStaples: () => { starred: number; added: number; toShopping: number };
   resolveUseSoon: (id: string, outcome: "used" | "tossed") => void;
   addShopping: (name: string, quantity: string, source: string) => void;
   removeShopping: (id: string) => void;
@@ -1141,6 +1144,29 @@ export const useDaylight = create<Data & Actions>()(
         return change;
       },
       removeInventory: (id) => set(saved({ inventory: get().inventory.filter((item) => item.id !== id) })),
+      addMyStaples: () => {
+        const counts = { starred: 0, added: 0, toShopping: 0 };
+        for (const suggestion of STAPLE_SUGGESTIONS) {
+          const instacart = suggestion.orders
+            ? { ...INSTACART, orders: suggestion.orders }
+            : undefined;
+          const row = findStapleRow(get().inventory, suggestion);
+          if (!row) {
+            get().addInventory(suggestion.name, {
+              cadence: "staple",
+              storageLocation: suggestion.area,
+              category: suggestion.category,
+              instacart,
+            });
+            counts.added += 1;
+          } else if (!isStaple(row) || (instacart && !row.instacart)) {
+            const change = get().updateInventory(row.id, { cadence: "staple", instacart });
+            counts.starred += 1;
+            if (change === "add") counts.toShopping += 1;
+          }
+        }
+        return counts;
+      },
       addInventory: (name, details = {}) => {
         const trimmed = name.trim();
         if (!trimmed) return;
