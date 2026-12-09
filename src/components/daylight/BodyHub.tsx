@@ -42,7 +42,7 @@ const MIRROR = "translate(300 0) scale(-1 1)";
 const KIND_LABEL: Record<Kind, string> = { group: "Muscle group", muscle: "Muscle", detail: "Detail", joint: "Joint", nerve: "Nerve" };
 const groupOf = (id: string) => resolveMuscle(id)?.group ?? "chest";
 
-export function BodyHub({ tab }: { tab: HubTab }) {
+export function BodyHub({ tab, tint }: { tab: HubTab; tint?: (id: AnyMuscleId) => string | null | undefined }) {
   const s = useDaylight();
   const sel = entity(s.selectedMuscleId);
   const [level, setLevel] = useState<Kind>(sel?.kind ?? (s.bodyWorkspace === "joints" ? "joint" : "group"));
@@ -64,14 +64,14 @@ export function BodyHub({ tab }: { tab: HubTab }) {
       <p className="text-sm text-ink-soft">
         {tab === "journal" ? `Tap any of the ${lv.plural} to log how it feels and keep notes with photos.` : tab === "learn" ? `Tap any of the ${lv.plural} to learn what it does and how it connects.` : `Tap any of the ${lv.plural} for growth and recovery options, with demos from Lyfta.`}
       </p>
-      <section className="body-atlas"><HubMap level={level} onPick={open} /></section>
+      <section className="body-atlas"><HubMap level={level} onPick={open} tint={tint} /></section>
       <EntityList key={level} level={level} open={open} />
       {tab === "journal" ? <RecentBodyNotes open={open} /> : null}
     </div>
   );
 }
 
-function HubMap({ level, onPick }: { level: Kind; onPick: (id: string) => void }) {
+function HubMap({ level, onPick, tint }: { level: Kind; onPick: (id: string) => void; tint?: (id: AnyMuscleId) => string | null | undefined }) {
   const s = useDaylight();
   const [side, setSide] = useState(false);
   const [view, setView] = useState<"front" | "back">("front");
@@ -92,7 +92,7 @@ function HubMap({ level, onPick }: { level: Kind; onPick: (id: string) => void }
           {sideOnly ? (
             <div className="relative"><SideFigure /><JointLayer view="side" logs={s.jointLogs ?? []} today={today} onPick={onPick} /></div>
           ) : (
-            <ImageFigure view={view} level={MAP_LEVEL[level]} interactive={muscleLevel} selected={sel} onSelect={(id) => setSel(id)}>
+            <ImageFigure view={view} level={MAP_LEVEL[level]} interactive={muscleLevel} selected={sel} onSelect={(id) => setSel(id)} tint={muscleLevel ? tint : undefined}>
               {level === "joint" ? <JointLayer view={view} img logs={s.jointLogs ?? []} today={today} onPick={onPick} /> : null}
               {level === "nerve" ? <NerveLayer view={view} img onPick={onPick} /> : null}
             </ImageFigure>

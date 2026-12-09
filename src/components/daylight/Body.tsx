@@ -138,7 +138,11 @@ export function Body() {
         ]}
         className="mb-5"
       />
-      <BodyHub key={tab} tab={tab} />
+      <BodyHub
+        key={tab}
+        tab={tab}
+        tint={tab === "training" && !state.selectedMuscleId ? (id) => figureFill(mode, id, planned, heat, target) : undefined}
+      />
       {tab === "training" && !state.selectedMuscleId ? (
         <div className="mt-5 grid gap-5 lg:grid-cols-2 items-start" data-testid="coverage-overview">
           <div>
