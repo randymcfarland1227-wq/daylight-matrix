@@ -184,7 +184,7 @@ export const FS3_WARMUP: WarmGroup[] = [
   ] },
   { id: "traps", title: "Traps / left shoulder", tone: "pull", items: [
     { text: "Wall slide with lift-off", dose: "8", how: "Forearms on the wall, slide up into a Y, then lift the hands an inch off the wall without shrugging." },
-    { text: "Side-lying external rotation, light", dose: "12/side", exerciseId: "side-lying-er" },
+    { text: "Seated external rotation, light", dose: "12/side", exerciseId: "seated-db-er-knee" },
     { text: "Band pull-apart, palms up", dose: "15", exerciseId: "band-pull-apart" },
     { text: "Doorway pec stretch", dose: "30s/side", how: "Forearm on a door frame at shoulder height. Step through until the chest stretches, with no pinch in the front of the shoulder." },
   ] },
@@ -205,9 +205,9 @@ export const FS3_WARMUP: WarmGroup[] = [
     { text: "Standing band abduction", dose: "12/side", how: "Band around the ankles. Stand on one leg and push the other leg out to the side without leaning." },
   ] },
   { id: "abs", title: "Abs won't fire", tone: "push", items: [
-    { text: "Bear plank hold, knees an inch up", dose: "20s", how: "On hands and toes with the knees hovering an inch off the floor, back flat. Breathe." },
+    { text: "Bear plank hold, knees an inch up", dose: "20s", exerciseId: "bear-plank", how: "On hands and toes with the knees hovering an inch off the floor, back flat. Breathe." },
     { text: "Dead hang with knees tucked", dose: "15s", how: "Hang from a bar and pull the knees to hip height with the pelvis slightly tucked. Hold." },
-    { text: "Stir-the-pot", dose: "5 each way", exerciseId: "stir-the-pot" },
+    { text: "Half-kneeling Pallof hold", dose: "20s/side", exerciseId: "hk-pallof" },
   ] },
 ];
 
@@ -235,7 +235,7 @@ export const FS3_LATS = [
   "No shrugs anywhere. Your traps are already doing too much.",
 ];
 
-export const FS3_ABS = "Ab training builds only modest size, and visible abs mostly come from body fat. The core work here keeps the spine still while the abs work hard: stir-the-pot, Copenhagen, cable lifts, side bridges and carries. Sit-ups and loaded crunches are out because bending the spine under load is the worst match for an L4 bulge.";
+export const FS3_ABS = "Ab training builds only modest size, and visible abs mostly come from body fat. The core work here keeps the spine still while the abs work hard: bear planks, Pallof holds, Copenhagen, cable lifts, side bridges and carries. Sit-ups and loaded crunches are out because bending the spine under load is the worst match for an L4 bulge.";
 
 export const FS3_RUNNING = [
   "When every set hits the top of the rep range with clean form, add weight next time.",

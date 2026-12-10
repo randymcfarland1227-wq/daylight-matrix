@@ -5,6 +5,7 @@ import { localDate } from "@/lib/daylight/dates";
 import { exerciseById } from "@/lib/daylight/exercises";
 import { metaFor, muscleWikiUrl, tagsFor } from "@/lib/daylight/exmeta";
 import { demoUrl, formFor } from "@/lib/daylight/form";
+import { activationFor } from "@/lib/daylight/activation";
 import { FIG_SKIN, GROUP_HUE, roleColor, roleOfWeight, ROLE_LABEL, type Role } from "@/lib/daylight/figureColors";
 import { targetLine } from "@/lib/daylight/logic";
 import { backupsOf, matchOf, plannedIds } from "@/lib/daylight/backups";
@@ -276,6 +277,31 @@ export function ExercisePage({ exerciseId, muscle, onClose }: { exerciseId: stri
                       </div>
                     </div>
                   </Section>
+
+                  {(() => {
+                    const a = activationFor(exerciseId);
+                    if (!a) return null;
+                    return (
+                      <Section title="Confirmed activation">
+                        <div className="space-y-3 rounded-lg border border-line bg-surface p-4" data-testid="activation">
+                          <Para label="Where you should feel it">{a.where}</Para>
+                          <div>
+                            <h3 className="text-sm font-extrabold uppercase tracking-wider text-ink-soft">How to know it is the right muscle</h3>
+                            <ul className="mt-1.5 space-y-1.5">
+                              {a.checks.map((c) => (
+                                <li key={c} className="flex gap-2 text-sm">
+                                  <span aria-hidden="true" className="text-accent">✓</span>
+                                  {c}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          <Para label="Wrong muscle signal">{a.wrong}</Para>
+                          <Para label="Fix">{a.fix}</Para>
+                        </div>
+                      </Section>
+                    );
+                  })()}
 
                   <Section title="Common mistakes">
                     <ul className="space-y-1.5">
