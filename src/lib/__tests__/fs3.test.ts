@@ -85,12 +85,12 @@ test("fs3: migration adds Fine Shyte 3 as the newest version and keeps history",
 
 test("fs3: v5 saves with the first Fine Shyte 3 get the corrected days; user-saved versions untouched", () => {
   const stale = buildFs3Plan(2);
-  stale.days = stale.days.map((d) => ({ ...d, slots: d.slots.map((s) => ({ ...s, exerciseId: s.exerciseId === "landmine-meadows-row" ? "bench-db-row" : s.exerciseId })) }));
+  stale.days = stale.days.map((d) => ({ ...d, slots: d.slots.map((s) => ({ ...s, exerciseId: s.exerciseId === "underhand-pulldown" ? "bench-db-row" : s.exerciseId })) }));
   const mine = { ...buildFs3Plan(3), id: "user-123", days: [] };
   const out = migratePersisted({ schemaVersion: 5, planVersions: [buildPdfPlan(1, "2000-01-01"), stale, mine] });
   const plans = out.planVersions as PlanVersion[];
   const ids = plans[1]!.days.flatMap((d) => d.slots.map((s) => s.exerciseId));
-  assert.ok(ids.includes("landmine-meadows-row") && !ids.includes("bench-db-row"));
+  assert.ok(ids.includes("underhand-pulldown") && !ids.includes("bench-db-row"));
   assert.equal(plans[2]!.days.length, 0);
 });
 
@@ -105,9 +105,9 @@ test("fs3: v6 saves pick up the backups (schema bump refreshes the generated ver
 });
 
 test("fs3: v7 saves pick up the Nov 17 cut adds; older slot ids stay put", () => {
-  const before = new Map([["fs3-mon-5", "neutral-flat-db-press"], ["fs3-mon-7", "stir-the-pot"], ["fs3-fri-7", "serratus-punch"], ["fs3-sat-10", "bottoms-up-kb-carry"]]);
+  const before = new Map([["fs3-mon-5", "neutral-flat-db-press"], ["fs3-mon-7", "bear-plank"], ["fs3-fri-7", "incline-pushup-plus"], ["fs3-sat-10", "bottoms-up-kb-carry"]]);
   const old = buildFs3Plan(2);
-  const adds = ["neutral-incline-db-press", "sa-low-high-cable-fly", "reclined-leg-extension", "band-dead-bug", "incline-reverse-crunch"];
+  const adds = ["neutral-incline-db-press", "sa-low-high-cable-fly", "reclined-leg-extension", "hk-pallof", "captains-chair-knee-raise", "1arm-cable-pressdown"];
   old.days = old.days.map((d) => ({ ...d, slots: d.slots.filter((s) => !adds.includes(s.exerciseId)) }));
   const out = migratePersisted({ schemaVersion: 7, planVersions: [buildPdfPlan(1, "2000-01-01"), old] });
   const slots = (out.planVersions as PlanVersion[])[1]!.days.flatMap((d) => d.slots);
@@ -116,4 +116,19 @@ test("fs3: v7 saves pick up the Nov 17 cut adds; older slot ids stay put", () =>
   assert.equal(new Set(slots.map((s) => s.id)).size, slots.length, "slot ids unique");
   const mon = buildFs3Days().find((d) => d.weekday === 1)!.slots.map((s) => s.exerciseId);
   assert.ok(mon.indexOf("neutral-incline-db-press") < mon.indexOf("neutral-flat-db-press"), "incline is the first chest move");
+});
+
+test("fs3: v8 saves pick up the Dec 9 checklist swaps; slot ids stay put", () => {
+  const old = buildFs3Plan(2);
+  const swaps: Record<string, string> = { "bear-plank": "stir-the-pot", "frog-pump": "prone-hip-ext", "seated-db-er-knee": "side-lying-er" };
+  old.days = old.days.map((d) => ({ ...d, slots: d.slots.filter((s) => s.exerciseId !== "1arm-cable-pressdown").map((s) => ({ ...s, exerciseId: swaps[s.exerciseId] ?? s.exerciseId })) }));
+  const ids = old.days.flatMap((d) => d.slots.map((s) => s.id));
+  const out = migratePersisted({ schemaVersion: 8, planVersions: [buildPdfPlan(1, "2000-01-01"), old] });
+  const slots = (out.planVersions as PlanVersion[])[1]!.days.flatMap((d) => d.slots);
+  for (const [now, was] of Object.entries(swaps)) {
+    assert.ok(slots.some((s) => s.exerciseId === now) && !slots.some((s) => s.exerciseId === was), now);
+    assert.ok(slots.some((s) => s.alternatives.some((a) => a.exerciseId === was)), `${was} kept as a backup`);
+  }
+  for (const id of ids) assert.ok(slots.some((s) => s.id === id), id);
+  assert.ok(slots.some((s) => s.id === "fs3-tue-n2" && s.exerciseId === "1arm-cable-pressdown"));
 });
