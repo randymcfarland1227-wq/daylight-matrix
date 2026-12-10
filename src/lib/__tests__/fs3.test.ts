@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync } from "node:fs";
 import { exerciseById } from "../daylight/exercises.ts";
-import { formFor } from "../daylight/form.ts";
+import { formFor, FORM_GUIDES } from "../daylight/form.ts";
+import { activationFor } from "../daylight/activation.ts";
+import { exercises } from "../daylight/exercises.ts";
 import { metaFor } from "../daylight/exmeta.ts";
 import { lyftaFor } from "../daylight/lyfta.ts";
 import { NO_VIDEO, VIDEOS } from "../daylight/videos.ts";
@@ -131,4 +133,14 @@ test("fs3: v8 saves pick up the Dec 9 checklist swaps; slot ids stay put", () =>
   }
   for (const id of ids) assert.ok(slots.some((s) => s.id === id), id);
   assert.ok(slots.some((s) => s.id === "fs3-tue-n2" && s.exerciseId === "1arm-cable-pressdown"));
+});
+
+test("activation: every move and backup has a Confirmed activation (where, 2+ movement checks, wrong-muscle signal and fix)", () => {
+  const ids = new Set([...exercises.map((e) => e.id), ...Object.keys(FORM_GUIDES), ...fs3Ids, ...backupIds]);
+  for (const id of ids) {
+    const a = activationFor(id);
+    assert.ok(a && a.where.length > 20 && a.checks.length >= 2 && a.wrong && a.fix, `${id} activation`);
+    assert.ok(!/\{S\}/.test(JSON.stringify(a)), `${id} unfilled token`);
+  }
+  assert.ok(activationFor("1arm-cable-row")!.checks.some((c) => /working-side|working side/.test(c)), "one-sided moves say working side");
 });
