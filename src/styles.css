@@ -745,3 +745,13 @@ a { text-underline-offset: 3px; }
   .inv-chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; } .inv-chip { flex-shrink: 0; }
   .inv-tile { padding: 8px 10px; } .inv-tile b { font-size: 20px; }
 }
+
+/* Food › Inventory › "Not now" shelf: parked items, kept for memory */
+.inv-shelf { margin-top: 14px; background: var(--surface); border: 1px dashed color-mix(in srgb, var(--t) 55%, var(--line)); border-top: 3px solid var(--t); border-radius: 10px; overflow: hidden; }
+.inv-shelf .inv-group-head em.inv-shelf-note { color: var(--ink-soft); font-weight: 500; }
+.inv-shelf-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 14px; padding: 4px 12px 8px; margin: 0; list-style: none; }
+.inv-shelf-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.inv-shelf-list b { display: block; font-size: 14px; font-weight: 650; color: var(--ink-soft); }
+.inv-shelf-list small { display: block; font-size: 12px; color: var(--ink-soft); opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv-shelf-list .inv-link { min-height: 30px; flex: none; }
+.inv-shelf-empty { font-size: 13px; color: var(--ink-soft); }

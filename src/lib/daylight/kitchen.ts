@@ -82,6 +82,9 @@ export function shoppingChoice(need: KitchenNeed, explicit?: boolean): boolean {
 }
 
 export const isStaple = (item: Pick<InventoryItem, "cadence">) => item.cadence === "staple";
+/** Cadence for an item parked on the "Not now" shelf: kept for memory, not eaten or bought. */
+export const PAUSED = "paused";
+export const isPaused = (item: Pick<InventoryItem, "cadence">) => item.cadence === PAUSED;
 /** Source tag on the shopping row Body adds when a staple runs out, so it knows which rows are its own. */
 export const STAPLE_OUT_SOURCE = "Staple ran out";
 /**

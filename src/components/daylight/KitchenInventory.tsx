@@ -2,6 +2,7 @@ import {
   ChevronDown,
   MoreHorizontal,
   Package,
+  PauseCircle,
   Plus,
   Refrigerator,
   Search,
@@ -16,6 +17,8 @@ import {
   STORAGE_AREAS,
   foodCategory,
   isStaple,
+  isPaused,
+  PAUSED,
   onShoppingList,
   storageArea,
 } from "@/lib/daylight/kitchen";
@@ -115,7 +118,12 @@ export function KitchenInventory() {
     }
   }, [groupBy, sortBy]);
 
-  const inv = s.inventory;
+  const inv = s.inventory.filter((i) => !isPaused(i));
+  const paused = s.inventory
+    .filter(isPaused)
+    .filter((i) => !q.trim() || `${i.name} ${foodCategory(i)} ${i.notes}`.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const [shelfOpen, setShelfOpen] = useState(true);
   const allAreas = [...new Set([...STORAGE_AREAS, ...inv.map(storageArea)])];
   const counts = {
     all: inv.length,
@@ -398,6 +406,52 @@ export function KitchenInventory() {
         </p>
       )}
 
+      {paused.length || s.inventory.some(isPaused) ? (
+        <section className="inv-shelf tone-check">
+          <button
+            type="button"
+            className="inv-group-head"
+            aria-expanded={shelfOpen}
+            onClick={() => setShelfOpen(!shelfOpen)}
+          >
+            <b>Not now</b>
+            <span>{s.inventory.filter(isPaused).length}</span>
+            <em className="inv-shelf-note">Kept so you remember them. Not eating or buying these right now.</em>
+            <ChevronDown
+              className="size-4 ml-auto"
+              style={{ transform: shelfOpen ? undefined : "rotate(-90deg)" }}
+            />
+          </button>
+          {shelfOpen ? (
+            <ul className="inv-shelf-list">
+              {paused.map((item) => (
+                <li key={item.id}>
+                  <span className="min-w-0">
+                    <b>{item.name}</b>
+                    <small>
+                      {[foodCategory(item), /^Carried from/i.test(item.notes.trim()) ? "" : item.notes]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    className="inv-link"
+                    onClick={() => {
+                      s.updateInventory(item.id, { cadence: "weekly" });
+                      s.showToast(`${item.name} is back in your inventory`);
+                    }}
+                  >
+                    Bring back
+                  </button>
+                </li>
+              ))}
+              {!paused.length ? <li className="inv-shelf-empty">Nothing here matches your search.</li> : null}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       <datalist id="food-categories">
         {FOOD_CATEGORIES.map((c) => (
           <option key={c} value={c} />
@@ -405,7 +459,9 @@ export function KitchenInventory() {
       </datalist>
       <p className="kitchen-help">
         Tap a number up top to filter. Low or out is only a reminder for rotating items. A staple
-        (gold star) goes on your shopping list the moment you mark it out.
+        (gold star) goes on your shopping list the moment you mark it out. Not eating something for
+        a while? Open ⋯ and tap Not now: it moves to the Not now shelf at the bottom instead of
+        being deleted.
       </p>
     </div>
   );
@@ -607,6 +663,18 @@ function InventoryRow({
                 Clear use-by date
               </button>
             ) : null}
+            <button
+              type="button"
+              className="inv-toggle"
+              title="Keep it on the Not now shelf instead of deleting it"
+              onClick={() => {
+                s.updateInventory(item.id, { cadence: PAUSED });
+                s.showToast(`${item.name} moved to Not now`);
+              }}
+            >
+              <PauseCircle className="size-3.5" />
+              Not now
+            </button>
             {confirmDelete ? (
               <span className="inv-confirm" role="group" aria-label={`Delete ${item.name}`}>
                 Delete this item?
