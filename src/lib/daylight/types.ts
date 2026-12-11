@@ -279,6 +279,28 @@ export type Recipe = {
   uses: string[];
   note: string;
   steps: string[];
+  /** Where it came from. Missing = one of Body's starter recipes. */
+  origin?: "starter" | "mine" | "link";
+  /** The page it was read from (links only), tracking bits removed. */
+  sourceUrl?: string;
+  /** Site name, e.g. "budgetbytes.com". */
+  site?: string;
+  servings?: string;
+  /** Full ingredient lines with amounts ("2 lb chicken breasts, cubed"). `uses` holds the bare names. */
+  ingredients?: string[];
+  image?: string;
+  addedAt?: string;
+  favorite?: boolean;
+};
+
+/** A recipe link waiting to be read (the Recipes queue). */
+export type RecipeLink = {
+  id: string;
+  url: string;
+  addedAt: string;
+  tries: number;
+  /** Why the last read failed, in plain words. */
+  error?: string;
 };
 
 export type SavedMeal = {
