@@ -8,13 +8,14 @@ import { useHashTab } from "@/lib/daylight/hashRoute";
 import { CutPlan } from "./CutPlan";
 import { IngredientPrep } from "./IngredientPrep";
 import { KitchenInventory } from "./KitchenInventory";
+import { KitchenRecipes } from "./KitchenRecipes";
 import { KitchenShopping } from "./KitchenShopping";
 import { Badge, Button, Eyebrow, PageHead, Ring, Segmented } from "./ui";
 
-type Tab = "options" | "plan" | "prep" | "inventory" | "shopping";
+type Tab = "options" | "plan" | "prep" | "inventory" | "recipes" | "shopping";
 export function Food() {
   const s = useDaylight();
-  const [tab, setTab] = useHashTab<Tab>("food", ["options", "plan", "prep", "inventory", "shopping"] as const, "options");
+  const [tab, setTab] = useHashTab<Tab>("food", ["options", "plan", "prep", "inventory", "recipes", "shopping"] as const, "options");
   const [review, setReview] = useState(false);
   const need = s.shopping.filter((i) => !i.checked).length;
   return (
@@ -30,10 +31,11 @@ export function Food() {
           { id: "plan", label: "Cut plan" },
           { id: "prep", label: "Ingredient prep" },
           { id: "inventory", label: "Inventory" },
+          { id: "recipes", label: "Recipes" },
           { id: "shopping", label: `Shopping${need ? ` · ${need}` : ""}` },
         ]}
       />
-      {tab !== "prep" && tab !== "plan" && !s.inventory.some((i) => kitchenStock(i.name, s.inventory) === "available") && !readyIngredients(s.prepared, s.prep).length ? (
+      {tab !== "prep" && tab !== "plan" && tab !== "recipes" && !s.inventory.some((i) => kitchenStock(i.name, s.inventory) === "available") && !readyIngredients(s.prepared, s.prep).length ? (
         <div className="kit-note mt-4 flex flex-wrap items-center justify-between gap-3" data-testid="food-prep-first">
           <p className="min-w-0 flex-1 basis-[14rem]"><b>Prep ingredients first.</b> Once something is prepped or stocked, options show what you can make.</p>
           <Button tone="outline" size="sm" onClick={() => setTab("prep")}>Go to ingredient prep</Button>
@@ -53,6 +55,8 @@ export function Food() {
           />
         ) : tab === "inventory" ? (
           <KitchenInventory />
+        ) : tab === "recipes" ? (
+          <KitchenRecipes />
         ) : (
           <KitchenShopping review={review} setReview={setReview} prep={() => setTab("prep")} />
         )}

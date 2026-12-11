@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { localDate, localTime } from "./dates";
 import { SEED_INVENTORY, SEED_MEALS, SEED_PREP, SEED_RECIPES, INGREDIENT_PREP_IDEAS, SEED_STARTER_INVENTORY, SEED_STARTER_MEALS } from "./food-seed";
 import { SCHEMA_VERSION, STORAGE_KEY, BACKUP_KEY, BACKUP_KEY_V3, migratePersisted } from "./migrate";
+import { cleanUrl, sameLink } from "./recipes";
 import { foodCategory, ingredientKey, prepIngredients, restockChange, STAPLE_OUT_SOURCE, upgradeFoodWorkspace } from "./kitchen";
 import { exerciseById } from "./exercises";
 import { effectiveExerciseId, lastSet, newId, prescribedDefaults, slotOptions, variantKey } from "./logic";
@@ -31,6 +32,8 @@ import type {
   PreparedPortion,
   PrepTask,
   Prescription,
+  Recipe,
+  RecipeLink,
   SavedMeal,
   SetLog,
   ShoppingItem,
@@ -130,7 +133,9 @@ type Data = {
   goals: Goal[];
   ptNotes: Record<string, string>;
   inventory: InventoryItem[];
-  recipes: typeof SEED_RECIPES;
+  recipes: Recipe[];
+  /** Recipe links waiting to be read. */
+  recipeQueue: RecipeLink[];
   shopping: ShoppingItem[];
   shoppingArchive: ShoppingItem[];
   foodWorkspaceVersion: number;
@@ -284,6 +289,16 @@ type Actions = {
   unplanMeal: (weekday: number, mealId: string) => void;
   addSavedMeal: (meal: { name: string; ingredientNames: string[]; proteinGrams: number | null; minutes: number | null; noCook: boolean }) => void;
   togglePin: (mealId: string) => void;
+  /** Save a recipe; returns its id. A link already saved is updated instead of duplicated. */
+  addRecipe: (recipe: Omit<Recipe, "id" | "addedAt">) => string;
+  updateRecipe: (id: string, patch: Partial<Recipe>) => void;
+  /** Deletes the recipe and the food option made from it. */
+  removeRecipe: (id: string) => void;
+  /** Adds the recipe to Food options (once). */
+  recipeToMeal: (id: string, ingredientNames: string[]) => void;
+  queueRecipeLink: (url: string, error?: string) => boolean;
+  updateRecipeLink: (id: string, patch: Partial<RecipeLink>) => void;
+  removeRecipeLink: (id: string) => void;
   /** Returns "add" or "remove" when the edit moved this item on or off the shopping list. */
   updateInventory: (id: string, patch: Partial<InventoryItem>) => "add" | "remove" | null;
   addInventory: (name: string, details?: Partial<InventoryItem>) => void;
@@ -382,6 +397,7 @@ const seed = (): Data => ({
   ptNotes: {},
   inventory: [...SEED_INVENTORY, ...SEED_STARTER_INVENTORY],
   recipes: SEED_RECIPES,
+  recipeQueue: [],
   shopping: [],
   shoppingArchive: [],
   foodWorkspaceVersion: 1,
@@ -1047,6 +1063,57 @@ export const useDaylight = create<Data & Actions>()(
         const key = String(weekday);
         set(saved({ mealPlan: { ...get().mealPlan, [key]: (get().mealPlan[key] ?? []).filter((id) => id !== mealId) } }));
       },
+      addRecipe: (recipe) => {
+        const existing = recipe.sourceUrl ? get().recipes.find((r) => sameLink(r.sourceUrl, recipe.sourceUrl)) : undefined;
+        const id = existing?.id ?? `recipe-${newId()}`;
+        const row: Recipe = { ...existing, ...recipe, id, addedAt: existing?.addedAt ?? localDate(), favorite: existing?.favorite ?? false };
+        set(
+          saved({
+            recipes: existing ? get().recipes.map((r) => (r.id === id ? row : r)) : [row, ...get().recipes],
+            recipeQueue: recipe.sourceUrl ? get().recipeQueue.filter((q) => !sameLink(q.url, recipe.sourceUrl)) : get().recipeQueue,
+          }),
+        );
+        return id;
+      },
+      updateRecipe: (id, patch) => {
+        const recipes = get().recipes.map((r) => (r.id === id ? { ...r, ...patch, id } : r));
+        const next = recipes.find((r) => r.id === id);
+        set(
+          saved({
+            recipes,
+            // Keep the food option's name and time in step with the recipe.
+            savedMeals: next ? get().savedMeals.map((m) => (m.recipeId === id ? { ...m, name: next.name, minutes: next.minutes, noCook: next.noCook } : m)) : get().savedMeals,
+          }),
+        );
+      },
+      removeRecipe: (id) =>
+        set(
+          saved({
+            recipes: get().recipes.filter((r) => r.id !== id),
+            savedMeals: get().savedMeals.filter((m) => m.recipeId !== id),
+            mealPlan: Object.fromEntries(Object.entries(get().mealPlan).map(([day, ids]) => [day, ids.filter((mid) => !get().savedMeals.some((m) => m.id === mid && m.recipeId === id))])),
+          }),
+        ),
+      recipeToMeal: (id, ingredientNames) => {
+        const recipe = get().recipes.find((r) => r.id === id);
+        if (!recipe || get().savedMeals.some((m) => m.recipeId === id)) return;
+        set(
+          saved({
+            savedMeals: [
+              ...get().savedMeals,
+              { id: `meal-${id}`, name: recipe.name, recipeId: id, minutes: recipe.minutes, noCook: recipe.noCook, ingredientNames, pinned: false, proteinGrams: null },
+            ],
+          }),
+        );
+      },
+      queueRecipeLink: (url, error) => {
+        const clean = cleanUrl(url);
+        if (!clean || get().recipeQueue.some((q) => sameLink(q.url, clean))) return false;
+        set(saved({ recipeQueue: [...get().recipeQueue, { id: newId(), url: clean, addedAt: localDate(), tries: error ? 1 : 0, error }] }));
+        return true;
+      },
+      updateRecipeLink: (id, patch) => set(saved({ recipeQueue: get().recipeQueue.map((q) => (q.id === id ? { ...q, ...patch } : q)) })),
+      removeRecipeLink: (id) => set(saved({ recipeQueue: get().recipeQueue.filter((q) => q.id !== id) })),
       addSavedMeal: (meal) => {
         const name = meal.name.trim();
         if (!name) return;

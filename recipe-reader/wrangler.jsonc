@@ -1,0 +1,10 @@
+// Body's recipe reader: `npx wrangler deploy` from this folder.
+// Local test: `npx wrangler dev --compatibility-date 2026-05-22 --port 8787`,
+// then in Body run localStorage.setItem("daylight.recipeReader", "http://localhost:8787").
+{
+  "name": "recipe-reader",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-05-22",
+  "workers_dev": true,
+  "observability": { "enabled": false }
+}
